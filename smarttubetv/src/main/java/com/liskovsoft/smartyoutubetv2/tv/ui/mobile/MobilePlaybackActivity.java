@@ -1122,18 +1122,57 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
 
     private void enterFullscreen() {
         mIsFullscreen = true;
+        // A vertical video (9:16...) fills the screen in portrait, like the YouTube app; the others turn to landscape
+        mIsVerticalFullscreen = isVerticalVideo();
         if (isPhone()) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            setRequestedOrientation(mIsVerticalFullscreen ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         }
         applyLayout();
     }
 
     private void exitFullscreen() {
         mIsFullscreen = false;
+        mIsVerticalFullscreen = false;
         if (isPhone()) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }
         applyLayout();
+    }
+
+    // ------------------------------- Vertical videos -------------------------------
+
+    private float mVideoRatio; // width / height of the video playing, 0 when unknown
+    private boolean mIsVerticalFullscreen;
+
+    private boolean isVerticalVideo() {
+        return mVideoRatio > 0 && mVideoRatio < 0.9f;
+    }
+
+    private void setVideoRatio(float ratio) {
+        if (Math.abs(ratio - mVideoRatio) < 0.01f) {
+            return;
+        }
+        boolean wasVertical = isVerticalVideo();
+        mVideoRatio = ratio;
+        if (mIsVerticalFullscreen && !isVerticalVideo()) {
+            enterFullscreen(); // the next video is a landscape one: full screen in landscape
+            return;
+        }
+        if (wasVertical != isVerticalVideo() || !mIsFullscreen) {
+            applyLayout();
+        }
+    }
+
+    /**
+     * Watch page height of the player: 16:9, or taller for a vertical video (the whole width, up to 70% of the page,
+     * like the YouTube app)
+     */
+    private int getPagePlayerHeight(int width) {
+        int rootHeight = mRoot.getHeight();
+        if (isVerticalVideo() && rootHeight > 0) {
+            return Math.min(Math.round(width / mVideoRatio), (int) (rootHeight * 0.7f));
+        }
+        return rootHeight > 0 ? Math.min(width * 9 / 16, (int) (rootHeight * 0.6f)) : width * 9 / 16;
     }
 
     private boolean isPhone() {
@@ -1164,7 +1203,8 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
         // Phone in landscape: always full screen. Tablet: only on request.
         if (isLandscape() && isPhone()) {
             mIsFullscreen = true;
-        } else if (!isLandscape() && isPhone() && getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+        } else if (!isLandscape() && isPhone() && getRequestedOrientation() != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                && !mIsVerticalFullscreen) {
             mIsFullscreen = false;
         }
 
@@ -1172,7 +1212,7 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
 
         ViewGroup.LayoutParams lp = mPlayerContainer.getLayoutParams();
         int width = mRoot.getWidth() > 0 ? mRoot.getWidth() : Resources.getSystem().getDisplayMetrics().widthPixels;
-        int height = playerOnly ? ViewGroup.LayoutParams.MATCH_PARENT : Math.min(width * 9 / 16, (int) (mRoot.getHeight() * 0.6f));
+        int height = playerOnly ? ViewGroup.LayoutParams.MATCH_PARENT : getPagePlayerHeight(width);
         if (height == 0) {
             height = width * 9 / 16;
         }
@@ -1189,7 +1229,9 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
         mFullscreenButton.setContentDescription(getString(mIsFullscreen ? R.string.mobile_exit_fullscreen : R.string.mobile_fullscreen));
         mTimeBar.setVisibility(isPip ? View.GONE : View.VISIBLE);
         // Shorts fill the screen like the YouTube app (vertical video on a tall screen)
-        setPlayerResizeMode(mIsShorts ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : mResizeMode);
+        // A vertical video on the watch page: the whole width (a little cropped when the page caps its height)
+        boolean verticalOnPage = isVerticalVideo() && !playerOnly;
+        setPlayerResizeMode(mIsShorts || verticalOnPage ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : mResizeMode);
         mThumb.setScaleType(mIsShorts ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
 
         // Time bar. Full screen with the controls: between the time row and the quick actions, with side margins.
@@ -1752,6 +1794,16 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
             @Override
             public void onRenderedFirstFrame() {
                 mThumb.setVisibility(View.GONE);
+            }
+
+            @Override
+            public void onVideoSizeChanged(int width, int height, int unappliedRotationDegrees, float pixelWidthHeightRatio) {
+                if (width <= 0 || height <= 0) {
+                    return;
+                }
+                boolean rotated = unappliedRotationDegrees == 90 || unappliedRotationDegrees == 270;
+                float ratio = rotated ? (float) height / (width * pixelWidthHeightRatio) : width * pixelWidthHeightRatio / height;
+                setVideoRatio(ratio);
             }
         });
     }
