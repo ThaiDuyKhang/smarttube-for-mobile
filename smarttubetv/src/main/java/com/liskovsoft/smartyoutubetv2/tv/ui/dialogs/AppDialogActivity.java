@@ -232,15 +232,10 @@ public class AppDialogActivity extends MotherActivity {
             // down could get stuck. On phones: the key line at the top edge, like a plain touch list.
             view.setTag(R.id.mobile_touch_list, true);
             androidx.leanback.widget.VerticalGridView grid = (androidx.leanback.widget.VerticalGridView) view;
-            grid.setWindowAlignment(androidx.leanback.widget.BaseGridView.WINDOW_ALIGN_BOTH_EDGE);
-            // The list stops at its last row (no empty space after it) and at its first row
-            grid.setWindowAlignmentPreferKeyLineOverHighEdge(false);
-            grid.setWindowAlignmentPreferKeyLineOverLowEdge(false);
-            grid.setWindowAlignmentOffset(0);
-            grid.setWindowAlignmentOffsetPercent(0);
-            grid.setItemAlignmentOffset(0);
-            grid.setItemAlignmentOffsetPercent(0);
-            grid.setFocusScrollStrategy(androidx.leanback.widget.BaseGridView.FOCUS_SCROLL_ITEM);
+            // The TV layout of the list scrolls by the selected row and drops fast swipes (flings), so the list could
+            // get stuck in one direction: on phones a plain touch list layout (smooth flings both ways, stops at the ends)
+            grid.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(grid.getContext()));
+            grid.setItemAnimator(null);
             grid.setPadding(grid.getPaddingLeft(), 0, grid.getPaddingRight(), (int) (8 * density));
         }
 

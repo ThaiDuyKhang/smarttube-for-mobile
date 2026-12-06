@@ -59,7 +59,9 @@ public class AppPreferenceManager {
             if (category.type == OptionCategory.TYPE_RADIO_LIST && category.options != null) {
                 for (OptionItem item : category.options) {
                     if (item.isSelected()) {
-                        preference.setSummary(item.getTitle());
+                        // ListPreference formats its summary (String.format): a "%" in the value ("50%") must be escaped
+                        CharSequence title = item.getTitle();
+                        preference.setSummary(title != null ? title.toString().replace("%", "%%") : null);
                         break;
                     }
                 }
