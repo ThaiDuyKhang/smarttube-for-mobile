@@ -1491,11 +1491,20 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView, 
         }
     }
 
+    /**
+     * Several sources arrive at about the same time (subscriptions, history, Shorts, topics...): one rebuild for them
+     * instead of one each, so the list doesn't stutter while scrolling
+     */
     private void rebuildIfChipPage() {
+        mHandler.removeCallbacks(mChipRebuild);
+        mHandler.postDelayed(mChipRebuild, 120);
+    }
+
+    private final Runnable mChipRebuild = () -> {
         if (mCurrentTab == TAB_HOME && mSettings.isEmpty()) {
             rebuildFeed();
         }
-    }
+    };
 
     private static List<Video> toVideos(com.liskovsoft.mediaserviceinterfaces.data.MediaGroup group, int max) {
         List<Video> result = new ArrayList<>();

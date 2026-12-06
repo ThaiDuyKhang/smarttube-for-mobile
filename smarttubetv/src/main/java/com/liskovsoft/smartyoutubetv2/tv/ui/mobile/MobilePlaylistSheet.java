@@ -33,6 +33,15 @@ public final class MobilePlaylistSheet {
         void onVideoPicked(Video video);
         void onRepeatClicked();
         boolean isRepeatOn();
+        default boolean hasRepeat() {
+            return true;
+        }
+        /** The queue in its new order (drag and drop), null when the list can't be reordered */
+        default void onReordered(List<Video> videos) {
+        }
+        default boolean canReorder() {
+            return false;
+        }
     }
 
     private MobilePlaylistSheet() {
@@ -107,7 +116,9 @@ public final class MobilePlaylistSheet {
         });
         updateRepeat.run();
         controls.addView(repeat, new LinearLayout.LayoutParams(dp(density, 48), dp(density, 48)));
-        root.addView(controls);
+        if (listener.hasRepeat()) {
+            root.addView(controls);
+        }
 
         View divider = new View(activity);
         divider.setBackgroundColor(ContextCompat.getColor(activity, R.color.mobile_divider));
@@ -116,10 +127,68 @@ public final class MobilePlaylistSheet {
         // Videos
         RecyclerView list = new RecyclerView(activity);
         list.setLayoutManager(new LinearLayoutManager(activity));
-        list.setAdapter(new Adapter(videos, current, video -> {
+        Adapter adapter = new Adapter(videos, current, video -> {
             dialog.dismiss();
             listener.onVideoPicked(video);
-        }));
+        });
+        list.setAdapter(adapter);
+
+        // Drag the handle of a row to change the order the videos play in
+        if (listener.canReorder()) {
+            androidx.recyclerview.widget.ItemTouchHelper helper = new androidx.recyclerview.widget.ItemTouchHelper(
+                    new androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+                            androidx.recyclerview.widget.ItemTouchHelper.UP | androidx.recyclerview.widget.ItemTouchHelper.DOWN, 0) {
+                        private boolean mMoved;
+
+                        @Override
+                        public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder from, @NonNull RecyclerView.ViewHolder to) {
+                            int a = from.getAdapterPosition();
+                            int b = to.getAdapterPosition();
+                            if (a < 0 || b < 0) {
+                                return false;
+                            }
+                            java.util.Collections.swap(videos, a, b);
+                            adapter.notifyItemMoved(a, b);
+                            mMoved = true;
+                            return true;
+                        }
+
+                        @Override
+                        public void onSwiped(@NonNull RecyclerView.ViewHolder viewHolder, int direction) {
+                        }
+
+                        @Override
+                        public boolean isLongPressDragEnabled() {
+                            return false; // from the handle only (the row itself plays the video)
+                        }
+
+                        @Override
+                        public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
+                            super.onSelectedChanged(viewHolder, actionState);
+                            if (viewHolder != null && actionState == androidx.recyclerview.widget.ItemTouchHelper.ACTION_STATE_DRAG) {
+                                viewHolder.itemView.setAlpha(0.85f);
+                                if (android.os.Build.VERSION.SDK_INT >= 21) {
+                                    viewHolder.itemView.setElevation(8 * density);
+                                }
+                            }
+                        }
+
+                        @Override
+                        public void clearView(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
+                            super.clearView(recyclerView, viewHolder);
+                            viewHolder.itemView.setAlpha(1f);
+                            if (android.os.Build.VERSION.SDK_INT >= 21) {
+                                viewHolder.itemView.setElevation(0);
+                            }
+                            if (mMoved) {
+                                mMoved = false;
+                                listener.onReordered(new java.util.ArrayList<>(videos));
+                            }
+                        }
+                    });
+            helper.attachToRecyclerView(list);
+            adapter.setDragStarter(helper::startDrag);
+        }
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         int index = videos.indexOf(current);
         if (index > 0) {
@@ -176,10 +245,19 @@ public final class MobilePlaylistSheet {
         void pick(Video video);
     }
 
+    private interface DragStarter {
+        void start(RecyclerView.ViewHolder holder);
+    }
+
     private static final class Adapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         private final List<Video> mVideos;
         private final Video mCurrent;
         private final Picker mPicker;
+        private DragStarter mDragStarter;
+
+        void setDragStarter(DragStarter starter) {
+            mDragStarter = starter;
+        }
 
         Adapter(List<Video> videos, Video current, Picker picker) {
             mVideos = videos;
@@ -190,8 +268,22 @@ public final class MobilePlaylistSheet {
         @NonNull
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.mobile_item_compact, parent, false);
-            return new RecyclerView.ViewHolder(view) {
+            // The row: a drag handle (when the order can change), then the compact video card
+            LinearLayout row = new LinearLayout(parent.getContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            ImageView grip = new ImageView(parent.getContext());
+            grip.setId(R.id.mobile_drag_handle);
+            grip.setImageResource(R.drawable.mobile_ic_grip);
+            grip.setScaleType(ImageView.ScaleType.CENTER);
+            grip.setAlpha(0.6f);
+            float density = parent.getResources().getDisplayMetrics().density;
+            row.addView(grip, new LinearLayout.LayoutParams(Math.round(36 * density), Math.round(48 * density)));
+            View card = LayoutInflater.from(parent.getContext()).inflate(R.layout.mobile_item_compact, row, false);
+            card.setPadding(0, card.getPaddingTop(), card.getPaddingRight(), card.getPaddingBottom());
+            row.addView(card, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            return new RecyclerView.ViewHolder(row) {
             };
         }
 
@@ -199,6 +291,14 @@ public final class MobilePlaylistSheet {
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
             View view = holder.itemView;
             Video video = mVideos.get(position);
+            View grip = view.findViewById(R.id.mobile_drag_handle);
+            grip.setVisibility(mDragStarter != null ? View.VISIBLE : View.GONE);
+            grip.setOnTouchListener((v, event) -> {
+                if (mDragStarter != null && event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                    mDragStarter.start(holder);
+                }
+                return false;
+            });
             boolean playing = video.equals(mCurrent);
 
             MobileFeedAdapter.roundThumb((View) view.findViewById(R.id.mobile_thumb).getParent());

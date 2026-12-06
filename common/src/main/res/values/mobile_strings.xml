@@ -146,4 +146,6 @@
     <string name="mobile_mix_artists">%s and more</string>
     <string name="mobile_listen_again">Listen again</string>
     <string name="mobile_mixes_for_you">Mixes for you</string>
+    <string name="mobile_chapters">In this video</string>
+    <string name="mobile_up_next_label">Next:</string>
 </resources>

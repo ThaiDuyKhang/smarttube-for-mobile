@@ -167,6 +167,7 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
         }
 
         applyBackgroundPlayDefault();
+        applyBufferDefault();
         mPresenter.onViewInitialized();
 
         if (mSelectedVideoId != null) {
@@ -544,6 +545,8 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
         mControlsTitle = findViewById(R.id.mobile_controls_title);
         mPlayPause = findViewById(R.id.mobile_play_pause);
         mTime = findViewById(R.id.mobile_time);
+        mChapterLabel = findViewById(R.id.mobile_chapter);
+        mChapterLabel.setOnClickListener(v -> showChaptersSheet());
         mFullscreenButton = findViewById(R.id.mobile_fullscreen);
         mFullscreenActionsScroll = findViewById(R.id.mobile_fullscreen_actions_scroll);
         mFullscreenActions = findViewById(R.id.mobile_fullscreen_actions);
@@ -660,6 +663,7 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
             @Override
             public void onScrubMove(long positionMs) {
                 mTime.setText(String.format("%s / %s", formatTime(positionMs), formatTime(getDurationMs())));
+                updateChapterLabel(positionMs);
             }
 
             @Override
@@ -1253,6 +1257,7 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
         mTimeBar.setAlpha(mIsFullscreen && !mIsShorts && !mIsControlsShown ? 0 : 1);
 
         applySystemBars(playerOnly || isPip);
+        updatePlaylistBarVisibility();
     }
 
     /**
@@ -1303,6 +1308,21 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
     /**
      * Phones: play the sound with the screen off by default (once, the user can turn it off on the watch page)
      */
+    /**
+     * Phones: a bigger video buffer by default (50 s ahead and the last seconds kept), once: mobile networks come and
+     * go, a bigger buffer rides over the gaps instead of stopping to load. The setting stays the user's to change.
+     */
+    private void applyBufferDefault() {
+        android.content.SharedPreferences prefs = getSharedPreferences("mobile_ui", MODE_PRIVATE);
+
+        if (!prefs.getBoolean("buffer_default", false)) {
+            prefs.edit().putBoolean("buffer_default", true).apply();
+            if (getPlayerData().getVideoBufferType() == PlayerData.BUFFER_MEDIUM) {
+                getPlayerData().setVideoBufferType(PlayerData.BUFFER_HIGH);
+            }
+        }
+    }
+
     private void applyBackgroundPlayDefault() {
         android.content.SharedPreferences prefs = getSharedPreferences("mobile_ui", MODE_PRIVATE);
 
@@ -1510,6 +1530,9 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
                 Video video = getVideo();
                 boolean isLive = video != null && video.isLive;
                 mTime.setText(isLive ? getString(R.string.mobile_live_badge) : String.format("%s / %s", formatTime(position), formatTime(duration)));
+                if (!mTimeBar.isScrubbing()) {
+                    updateChapterLabel(position);
+                }
             }
         }
     }
@@ -1660,29 +1683,41 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
         return null;
     }
 
-    private void bindPlaylistBar(MobileFeed.Block playlist) {
-        View bar = mDetails.findViewById(R.id.mobile_watch_playlist);
+    private boolean mHasPlaylistBar;
 
-        if (playlist == null || mIsShorts) {
-            bar.setVisibility(View.GONE);
+    private void bindPlaylistBar(MobileFeed.Block playlist) {
+        View bar = findViewById(R.id.mobile_watch_playlist);
+        mHasPlaylistBar = playlist != null && !mIsShorts;
+        updatePlaylistBarVisibility();
+
+        if (!mHasPlaylistBar) {
             return;
         }
 
         Video current = getVideo();
-        int index = indexOf(playlist.videos, current);
+        List<Video> queue = playlistOrder(playlist.videos);
+        int index = indexOf(queue, current);
         boolean mix = current != null && current.getPlaylistId() != null && current.getPlaylistId().startsWith("RD");
         CharSequence title = !TextUtils.isEmpty(playlist.title) ? playlist.title : getString(mix ? R.string.mobile_mix : R.string.mobile_playlist);
 
-        bar.setVisibility(View.VISIBLE);
         ((ImageView) bar.findViewById(R.id.mobile_watch_playlist_icon)).setImageResource(mix ? R.drawable.mobile_ic_sec_live : R.drawable.mobile_ic_sec_playlists);
-        ((TextView) bar.findViewById(R.id.mobile_watch_playlist_title)).setText(title);
-        Video next = index >= 0 && index + 1 < playlist.videos.size() ? playlist.videos.get(index + 1) : null;
-        String position = index >= 0 ? (index + 1) + "/" + playlist.videos.size() : String.valueOf(playlist.videos.size());
-        ((TextView) bar.findViewById(R.id.mobile_watch_playlist_next)).setText(next != null ?
-                getString(R.string.mobile_up_next, next.getTitle()) + " • " + position : position);
+        Video next = index >= 0 && index + 1 < queue.size() ? queue.get(index + 1) : null;
+        String position = index >= 0 ? (index + 1) + "/" + queue.size() : String.valueOf(queue.size());
+        // "Up next: <title>" (bold label), then the mix and the position
+        TextView nextView = bar.findViewById(R.id.mobile_watch_playlist_next);
+        if (next != null) {
+            String label = getString(R.string.mobile_up_next_label);
+            android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder(label).append(' ').append(next.getTitle());
+            text.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, label.length(), 0);
+            nextView.setText(text);
+        } else {
+            nextView.setText(title);
+        }
+        ((TextView) bar.findViewById(R.id.mobile_watch_playlist_title)).setText(next != null ? title + " • " + position : position);
+
         bar.setOnClickListener(v -> MobilePlaylistSheet.show(this, title,
-                mix ? getString(R.string.mobile_mix_subtitle, playlist.videos.size()) : getString(R.string.mobile_playlist_subtitle, playlist.videos.size()),
-                new ArrayList<>(playlist.videos), current, isLandscape(), new MobilePlaylistSheet.Listener() {
+                mix ? getString(R.string.mobile_mix_subtitle, queue.size()) : getString(R.string.mobile_playlist_subtitle, queue.size()),
+                new ArrayList<>(queue), current, isLandscape(), new MobilePlaylistSheet.Listener() {
                     @Override
                     public void onVideoPicked(Video video) {
                         mPresenter.onSuggestionItemClicked(video);
@@ -1697,7 +1732,92 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
                     public boolean isRepeatOn() {
                         return getButtonState(R.id.action_repeat) == PlayerUI.BUTTON_ON;
                     }
+
+                    @Override
+                    public boolean canReorder() {
+                        return true;
+                    }
+
+                    @Override
+                    public void onReordered(List<Video> videos) {
+                        applyQueueOrder(playlist, videos);
+                    }
                 }));
+    }
+
+    /**
+     * Fixed at the bottom of the watch page (not on full screen, shorts, small window); the related videos end above it
+     */
+    private void updatePlaylistBarVisibility() {
+        View bar = findViewById(R.id.mobile_watch_playlist);
+        if (bar == null) {
+            return;
+        }
+        boolean show = mHasPlaylistBar && !mIsFullscreen && !mIsShorts && !isInPipMode();
+        bar.setVisibility(show ? View.VISIBLE : View.GONE);
+        int bottom = show ? dp(80) : dp(8);
+        if (mList.getPaddingBottom() != bottom) {
+            mList.setPadding(mList.getPaddingLeft(), mList.getPaddingTop(), mList.getPaddingRight(), bottom);
+        }
+    }
+
+    // ------------------------------- Queue order (drag and drop in the playlist sheet) -------------------------------
+
+    private String mQueuePlaylistId;
+    private List<String> mQueueOrder;
+
+    /**
+     * The videos of the playlist in the order chosen by the user (drag and drop), or as they come
+     */
+    private List<Video> playlistOrder(List<Video> videos) {
+        Video current = getVideo();
+        if (mQueueOrder == null || current == null || !TextUtils.equals(mQueuePlaylistId, current.getPlaylistId())) {
+            return videos;
+        }
+        List<Video> ordered = new ArrayList<>();
+        java.util.Map<String, Video> byId = new java.util.HashMap<>();
+        for (Video video : videos) {
+            byId.put(video.videoId, video);
+        }
+        for (String id : mQueueOrder) {
+            Video video = byId.remove(id);
+            if (video != null) {
+                ordered.add(video);
+            }
+        }
+        for (Video video : videos) {
+            if (byId.containsKey(video.videoId)) {
+                ordered.add(video); // new ones at the end
+            }
+        }
+        return ordered;
+    }
+
+    /**
+     * The new order plays: the videos after the current one go to the play queue (it comes first for "next")
+     */
+    private void applyQueueOrder(MobileFeed.Block playlist, List<Video> videos) {
+        Video current = getVideo();
+        if (current == null) {
+            return;
+        }
+        mQueuePlaylistId = current.getPlaylistId();
+        mQueueOrder = new ArrayList<>();
+        for (Video video : videos) {
+            mQueueOrder.add(video.videoId);
+        }
+
+        com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist queue =
+                com.liskovsoft.smartyoutubetv2.common.app.models.data.Playlist.instance();
+        queue.clear();
+        queue.addAll(videos);
+        for (Video video : videos) {
+            if (video.videoId != null && video.videoId.equals(current.videoId)) {
+                queue.setCurrent(video);
+                break;
+            }
+        }
+        bindPlaylistBar(playlist);
     }
 
     private static int indexOf(List<Video> videos, Video video) {
@@ -2174,6 +2294,12 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
             return;
         }
 
+        // Chapters: on the time bar and in their own sheet, not as a list under the video
+        if (!group.isEmpty() && group.getVideos().get(0).isChapter) {
+            setChapters(group.getVideos());
+            return;
+        }
+
         mFeed.apply(group);
         rebuildList();
     }
@@ -2243,6 +2369,7 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
 
     @Override
     public void clearSuggestions() {
+        setChapters(null);
         mFeed.clear();
         rebuildList();
     }
@@ -2355,7 +2482,94 @@ public class MobilePlaybackActivity extends MobileActivity implements PlaybackVi
 
     @Override
     public void setSeekBarSegments(List<SeekBarSegment> segments) {
-        mTimeBar.setSegments(segments);
+        // The chapter marks (thin black lines) are drawn as gaps by the time bar itself
+        List<SeekBarSegment> result = null;
+        if (segments != null) {
+            result = new ArrayList<>();
+            for (SeekBarSegment segment : segments) {
+                boolean chapterMark = segment.color == 0xFF000000 && segment.endProgress - segment.startProgress < 0.002f;
+                if (!chapterMark) {
+                    result.add(segment);
+                }
+            }
+        }
+        mTimeBar.setSegments(result);
+    }
+
+    // ------------------------------- Chapters -------------------------------
+
+    private TextView mChapterLabel;
+    private List<Video> mChapters;
+
+    private void setChapters(List<Video> chapters) {
+        mChapters = chapters != null && !chapters.isEmpty() ? new ArrayList<>(chapters) : null;
+        List<Long> starts = new ArrayList<>();
+        if (mChapters != null) {
+            for (Video chapter : mChapters) {
+                starts.add(chapter.startTimeMs);
+            }
+        }
+        mTimeBar.setChapters(starts);
+        updateChapterLabel(mPlayer != null ? getPositionMs() : 0);
+    }
+
+    private Video getChapterAt(long positionMs) {
+        Video result = null;
+        if (mChapters != null) {
+            for (Video chapter : mChapters) {
+                if (chapter.startTimeMs <= positionMs) {
+                    result = chapter;
+                }
+            }
+        }
+        return result;
+    }
+
+    private void updateChapterLabel(long positionMs) {
+        if (mChapterLabel == null) {
+            return;
+        }
+        Video chapter = getChapterAt(positionMs);
+        if (chapter == null || chapter.getTitle() == null) {
+            mChapterLabel.setVisibility(View.INVISIBLE);
+            return;
+        }
+        mChapterLabel.setVisibility(View.VISIBLE);
+        if (!TextUtils.equals(mChapterLabel.getText(), chapter.getTitle())) {
+            mChapterLabel.setText(chapter.getTitle());
+        }
+    }
+
+    /**
+     * The chapters of the video ("In this video"): tap one to go to it
+     */
+    private void showChaptersSheet() {
+        if (mChapters == null) {
+            return;
+        }
+        Video current = getChapterAt(getPositionMs());
+        MobilePlaylistSheet.show(this, getString(R.string.mobile_chapters), getVideo() != null ? getVideo().getTitle() : null,
+                new ArrayList<>(mChapters), current, isLandscape(), new MobilePlaylistSheet.Listener() {
+                    @Override
+                    public void onVideoPicked(Video video) {
+                        setPositionMs(video.startTimeMs);
+                        updateChapterLabel(video.startTimeMs);
+                    }
+
+                    @Override
+                    public void onRepeatClicked() {
+                    }
+
+                    @Override
+                    public boolean isRepeatOn() {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean hasRepeat() {
+                        return false;
+                    }
+                });
     }
 
     @Override

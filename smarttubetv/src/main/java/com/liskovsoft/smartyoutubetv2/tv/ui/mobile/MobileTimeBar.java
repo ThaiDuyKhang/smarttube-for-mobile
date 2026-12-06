@@ -14,7 +14,9 @@ import java.util.List;
 
 /**
  * Mobile build: the red progress line of the player, like the YouTube app.<br/>
- * Thin line at the bottom of the player, sponsor segments, a thumb while the controls are shown, drag to seek.
+ * Thin line at the bottom of the player, sponsor segments, a thumb while the controls are shown, drag to seek.<br/>
+ * Videos with chapters: the line is cut in parts (a gap at each chapter), the part under the finger gets thicker,
+ * and dragging near a chapter start stops on it (with a light tick), like the YouTube app.
  */
 public class MobileTimeBar extends View {
     private static final int COLOR_TRACK = 0x4DFFFFFF;
@@ -28,6 +30,8 @@ public class MobileTimeBar extends View {
     private long mScrubPositionMs = -1;
     private boolean mIsThumbShown;
     private List<SeekBarSegment> mSegments;
+    private long[] mChapters; // start times (ms), sorted, without 0
+    private long mSnappedChapter = -1;
     private Listener mListener;
 
     public interface Listener {
@@ -61,6 +65,28 @@ public class MobileTimeBar extends View {
         invalidate();
     }
 
+    /**
+     * Chapter start times (ms); null or empty: one plain line
+     */
+    public void setChapters(List<Long> startTimesMs) {
+        if (startTimesMs == null || startTimesMs.isEmpty()) {
+            mChapters = null;
+        } else {
+            java.util.List<Long> starts = new java.util.ArrayList<>();
+            for (Long start : startTimesMs) {
+                if (start != null && start > 0) {
+                    starts.add(start);
+                }
+            }
+            java.util.Collections.sort(starts);
+            mChapters = new long[starts.size()];
+            for (int i = 0; i < starts.size(); i++) {
+                mChapters[i] = starts.get(i);
+            }
+        }
+        invalidate();
+    }
+
     public void setThumbShown(boolean shown) {
         if (mIsThumbShown != shown) {
             mIsThumbShown = shown;
@@ -79,20 +105,45 @@ public class MobileTimeBar extends View {
         float bottom = getHeight() - (mIsThumbShown ? getHeight() / 2f - lineHeight / 2 : 0);
         float top = bottom - lineHeight;
 
-        mPaint.setColor(COLOR_TRACK);
-        canvas.drawRect(0, top, width, bottom, mPaint);
-
-        if (mDurationMs <= 0) {
-            return;
-        }
-
-        mPaint.setColor(COLOR_BUFFERED);
-        canvas.drawRect(0, top, width * fraction(mBufferedMs), bottom, mPaint);
-
         long position = isScrubbing() ? mScrubPositionMs : mPositionMs;
         float playedX = width * fraction(position);
-        mPaint.setColor(COLOR_PLAYED);
-        canvas.drawRect(0, top, playedX, bottom, mPaint);
+
+        if (mDurationMs <= 0 || mChapters == null || mChapters.length == 0) {
+            mPaint.setColor(COLOR_TRACK);
+            canvas.drawRect(0, top, width, bottom, mPaint);
+            if (mDurationMs <= 0) {
+                return;
+            }
+            mPaint.setColor(COLOR_BUFFERED);
+            canvas.drawRect(0, top, width * fraction(mBufferedMs), bottom, mPaint);
+            mPaint.setColor(COLOR_PLAYED);
+            canvas.drawRect(0, top, playedX, bottom, mPaint);
+        } else {
+            // One part per chapter, a small gap between them; the part being dragged is thicker
+            float gap = 2 * mDensity;
+            float bufferedX = width * fraction(mBufferedMs);
+            for (int i = 0; i <= mChapters.length; i++) {
+                float start = i == 0 ? 0 : width * fraction(mChapters[i - 1]) + gap / 2;
+                float end = i == mChapters.length ? width : width * fraction(mChapters[i]) - gap / 2;
+                if (end <= start) {
+                    continue;
+                }
+                boolean active = isScrubbing() && playedX >= start - gap && playedX <= end + gap;
+                float extra = active ? 2 * mDensity : 0;
+                float partTop = top - extra;
+                float partBottom = bottom + extra / 2;
+                mPaint.setColor(COLOR_TRACK);
+                canvas.drawRect(start, partTop, end, partBottom, mPaint);
+                if (bufferedX > start) {
+                    mPaint.setColor(COLOR_BUFFERED);
+                    canvas.drawRect(start, partTop, Math.min(end, bufferedX), partBottom, mPaint);
+                }
+                if (playedX > start) {
+                    mPaint.setColor(COLOR_PLAYED);
+                    canvas.drawRect(start, partTop, Math.min(end, playedX), partBottom, mPaint);
+                }
+            }
+        }
 
         if (mSegments != null) {
             for (SeekBarSegment segment : mSegments) {
@@ -107,6 +158,27 @@ public class MobileTimeBar extends View {
         }
     }
 
+    /**
+     * Near a chapter start (12dp): stop on it, with a tick the first time
+     */
+    private long snap(long position) {
+        if (mChapters == null || mDurationMs <= 0 || getWidth() == 0) {
+            return position;
+        }
+        long threshold = (long) (mDurationMs * (12 * mDensity / getWidth()));
+        for (long start : mChapters) {
+            if (Math.abs(position - start) <= threshold) {
+                if (mSnappedChapter != start) {
+                    mSnappedChapter = start;
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                }
+                return start;
+            }
+        }
+        mSnappedChapter = -1;
+        return position;
+    }
+
     private float fraction(long ms) {
         return mDurationMs > 0 ? Math.max(0, Math.min(1, (float) ms / mDurationMs)) : 0;
     }
@@ -118,7 +190,7 @@ public class MobileTimeBar extends View {
             return false;
         }
 
-        long position = (long) (mDurationMs * Math.max(0, Math.min(1, event.getX() / getWidth())));
+        long position = snap((long) (mDurationMs * Math.max(0, Math.min(1, event.getX() / getWidth()))));
 
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:

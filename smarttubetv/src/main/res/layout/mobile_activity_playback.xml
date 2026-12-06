@@ -240,12 +240,29 @@
 
                         <TextView
                             android:id="@+id/mobile_time"
-                            android:layout_width="0dp"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
                             android:textColor="#FFFFFF"
                             android:textSize="12sp"
                             tools:text="4:12 / 50:13" />
+
+                        <!-- The chapter playing (videos with chapters): opens the chapters -->
+                        <TextView
+                            android:id="@+id/mobile_chapter"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/mobile_ripple_borderless"
+                            android:drawableEnd="@drawable/mobile_ic_v_chevron_right_small"
+                            android:drawablePadding="2dp"
+                            android:ellipsize="end"
+                            android:gravity="center_vertical"
+                            android:maxLines="1"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:visibility="invisible"
+                            tools:text="Chapter" />
 
                         <ImageButton
                             android:id="@+id/mobile_fullscreen"
@@ -286,5 +303,64 @@
             android:layout_weight="1"
             android:clipToPadding="false"
             android:paddingBottom="8dp" />
+    </LinearLayout>
+
+    <!-- Playing from a mix or a playlist: fixed at the bottom of the watch page, opens the queue (like the YouTube app) -->
+    <LinearLayout
+        android:id="@+id/mobile_watch_playlist"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/mobile_playlist_bar_bg"
+        android:elevation="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="8dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/mobile_watch_playlist_icon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginEnd="14dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/mobile_ic_sec_playlists" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/mobile_watch_playlist_next"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/mobile_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/mobile_watch_playlist_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/mobile_text_secondary"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:importantForAccessibility="no"
+            android:scaleType="center"
+            android:src="@drawable/mobile_ic_chevron_up" />
     </LinearLayout>
 </FrameLayout>
