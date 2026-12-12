@@ -153,7 +153,9 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView, 
         super.onResume();
 
         // A newer version on GitHub: a notice that opens the update page (checked at most every few hours)
-        MobileUpdateActivity.notifyIfUpdateAvailable(this);
+        if (android.os.Build.VERSION.SDK_INT >= 21) { // the mobile build starts at Android 5 (the TV one doesn't use this screen)
+            MobileUpdateActivity.notifyIfUpdateAvailable(this);
+        }
 
         if (!mIsCreated) {
             mPresenter.onViewResumed();
