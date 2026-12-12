@@ -152,6 +152,9 @@ public class MobileBrowseActivity extends MobileActivity implements BrowseView, 
     protected void onResume() {
         super.onResume();
 
+        // A newer version on GitHub: a notice that opens the update page (checked at most every few hours)
+        MobileUpdateActivity.notifyIfUpdateAvailable(this);
+
         if (!mIsCreated) {
             mPresenter.onViewResumed();
         }

@@ -75,6 +75,87 @@ public class MobileUpdateActivity extends Activity {
         return id != 0 ? context.getString(id) : "";
     }
 
+    private static final String PREFS = "mobile_update";
+    private static final long CHECK_EVERY_MS = 6L * 60 * 60 * 1000;
+    private static boolean sChecking;
+
+    /**
+     * Main screen: asks GitHub for a newer release (at most every 6 hours) and, if there is one, tells the user in a
+     * dialog that opens the update page. "Skip this version" hides the notice until the next release.
+     */
+    public static void notifyIfUpdateAvailable(Activity activity) {
+        String currentTag = getCurrentTag(activity);
+        android.content.SharedPreferences prefs = activity.getSharedPreferences(PREFS, MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+
+        if (TextUtils.isEmpty(currentTag) || sChecking || now - prefs.getLong("last_check", 0) < CHECK_EVERY_MS) {
+            return; // test builds have no release number; checked not long ago
+        }
+
+        sChecking = true;
+        prefs.edit().putLong("last_check", now).apply();
+        Context app = activity.getApplicationContext();
+        java.lang.ref.WeakReference<Activity> ref = new java.lang.ref.WeakReference<>(activity);
+
+        new Thread(() -> {
+            try {
+                JSONObject release = new JSONObject(readText(LATEST_RELEASE_API));
+                String latestTag = release.optString("tag_name");
+                String notes = release.optString("body");
+                boolean hasApk = false;
+                JSONArray assets = release.optJSONArray("assets");
+                for (int i = 0; assets != null && i < assets.length(); i++) {
+                    JSONObject asset = assets.optJSONObject(i);
+                    if (asset != null && asset.optString("name").endsWith(".apk")) {
+                        hasApk = true;
+                    }
+                }
+                boolean newer = getReleaseNumber(latestTag) > getReleaseNumber(getCurrentTag(app));
+                boolean skipped = latestTag.equals(prefs.getString("skipped_tag", ""));
+                if (newer && hasApk && !skipped) {
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        Activity target = ref.get();
+                        if (target != null && !target.isFinishing()) {
+                            showUpdateDialog(target, latestTag, notes);
+                        }
+                    });
+                }
+            } catch (Exception e) {
+                // No network or GitHub busy: next time
+                prefs.edit().putLong("last_check", 0).apply();
+            } finally {
+                sChecking = false;
+            }
+        }).start();
+    }
+
+    private static void showUpdateDialog(Activity activity, String latestTag, String notes) {
+        StringBuilder message = new StringBuilder(activity.getString(R.string.mobile_update_notice_message, latestTag,
+                getCurrentTag(activity)));
+        // The first lines of what's new
+        if (!TextUtils.isEmpty(notes)) {
+            String[] lines = notes.trim().split("\n");
+            message.append("\n");
+            for (int i = 0; i < Math.min(5, lines.length); i++) {
+                String line = lines[i].trim();
+                if (!line.isEmpty()) {
+                    message.append("\n").append(line.startsWith("- ") ? "• " + line.substring(2) : line);
+                }
+            }
+        }
+
+        new android.app.AlertDialog.Builder(activity, com.liskovsoft.smartyoutubetv2.common.utils.MobileThemeHelper.isLight(activity) ?
+                android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(R.string.mobile_update_notice_title)
+                .setMessage(message.toString())
+                .setPositiveButton(R.string.mobile_update_now, (d, which) ->
+                        activity.startActivity(new android.content.Intent(activity, MobileUpdateActivity.class)))
+                .setNegativeButton(R.string.mobile_update_later, null)
+                .setNeutralButton(R.string.mobile_update_skip, (d, which) ->
+                        activity.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("skipped_tag", latestTag).apply())
+                .show();
+    }
+
     @Override
     protected void attachBaseContext(Context base) {
         // Phone density (not the TV one) and the app language

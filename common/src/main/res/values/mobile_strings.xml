@@ -148,4 +148,9 @@
     <string name="mobile_mixes_for_you">Mixes for you</string>
     <string name="mobile_chapters">In this video</string>
     <string name="mobile_up_next_label">Next:</string>
+    <string name="mobile_update_notice_title">New version available</string>
+    <string name="mobile_update_notice_message">SmartTube Mobile %1$s is ready (you have %2$s).</string>
+    <string name="mobile_update_now">Update</string>
+    <string name="mobile_update_later">Later</string>
+    <string name="mobile_update_skip">Skip this version</string>
 </resources>

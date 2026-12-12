@@ -146,4 +146,9 @@
     <string name="mobile_mixes_for_you">Tuyển tập dành cho bạn</string>
     <string name="mobile_chapters">Trong video này</string>
     <string name="mobile_up_next_label">Tiếp theo:</string>
+    <string name="mobile_update_notice_title">Đã có phiên bản mới</string>
+    <string name="mobile_update_notice_message">SmartTube Mobile %1$s đã sẵn sàng (bạn đang dùng %2$s).</string>
+    <string name="mobile_update_now">Cập nhật</string>
+    <string name="mobile_update_later">Để sau</string>
+    <string name="mobile_update_skip">Bỏ qua bản này</string>
 </resources>
